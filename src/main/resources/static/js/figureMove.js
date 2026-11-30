@@ -20,8 +20,9 @@ document.addEventListener("DOMContentLoaded", () => {
             gameId: gameId,
         });
     }
+    // Przyciski ma tylko gracz w trwającej partii (nie ma ich po zakończeniu ani u widza).
     document.getElementById("surrender-btn")
-        .addEventListener('click', (e) => {
+        ?.addEventListener('click', (e) => {
             e.preventDefault();
             ws.send({
                 message: 'surrender',
@@ -30,7 +31,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 userName: userName
             })
         })
-    drawPropose.addEventListener("click", (e) => {
+    drawPropose?.addEventListener("click", (e) => {
         e.preventDefault()
         drawPropose.style.display = 'none'
         document.getElementById("draw-request-sent").style.display = 'block'
@@ -42,7 +43,7 @@ document.addEventListener("DOMContentLoaded", () => {
         })
     })
     document.getElementById("accept-draw-btn")
-        .addEventListener('click', (e) => {
+        ?.addEventListener('click', (e) => {
             e.preventDefault();
             ws.send({
                 message: 'Akceptacja remisu',
@@ -53,7 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById("buttons-area").style.display = "none";
         })
     document.getElementById("reject-draw-btn")
-        .addEventListener('click', (e) => {
+        ?.addEventListener('click', (e) => {
             e.preventDefault();
             ws.send({
                 message: 'Odrzucono remis',

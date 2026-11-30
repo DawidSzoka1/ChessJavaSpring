@@ -9,6 +9,7 @@ import com.chessd.chess.game.entity.Game;
 import com.chessd.chess.game.entity.GameType;
 import com.chessd.chess.game.event.ValidateMoveEvent;
 import com.chessd.chess.figure.repository.FigureDao;
+import com.chessd.chess.game.exception.InvalidMove;
 import com.chessd.chess.game.exception.InvalidPlayer;
 import com.chessd.chess.game.repository.GameDao;
 import com.chessd.chess.game.utils.GameResult;
@@ -21,6 +22,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.jetbrains.annotations.NotNull;
 
 import java.sql.Timestamp;
@@ -97,29 +99,42 @@ public class GameServiceImpl implements GameService {
         return gameOpt.orElse(null);
     }
 
+    /**
+     * Cały ruch (bicie, zmiana pozycji, nowe legalne ruchy, koniec partii) to jedna transakcja,
+     * więc odrzucony ruch niczego nie zmienia. O tym, czy ruch jest biciem, decyduje plansza na serwerze.
+     */
     @Override
-    public void move(String gameId, String from, String to, String color, boolean take, User user) throws Exception {
+    @Transactional(rollbackFor = Exception.class)
+    public boolean move(String gameId, String from, String to, User user) throws Exception {
         Game game = this.getGameIfExists(gameId);
-        System.out.println("Status gry: " + game.getResult().name());
-        if (!game.getResult().name().equals("ONGOING")) {
-            throw new Exception("Game is over");
+        if (game == null) {
+            throw new InvalidMove("Nie ma takiej partii");
+        }
+        if (game.getResult() != GameResult.ONGOING) {
+            throw new InvalidMove("Partia jest już zakończona");
         }
         if (!game.getWhite().getUserName().equals(user.getUserName())
                 && !game.getBlack().getUserName().equals(user.getUserName())) {
             throw new InvalidPlayer("Nie ten gracz");
         }
-        Figure figure = figureDao.getFigureByPosition(Position.fromString(from).orElseThrow(), game);
+        HashMap<Position, Figure> board = this.getBoard(game);
+        Figure figure = board.get(Position.fromString(from).orElseThrow());
+        if (figure == null) {
+            throw new InvalidMove("Na tym polu nie ma figury");
+        }
+        boolean capture = board.containsKey(Position.fromString(to).orElseThrow());
         applicationEventPublisher.publishEvent(
                 new ValidateMoveEvent(this,
                         figure,
                         from,
                         to,
                         game,
-                        this.getBoard(game),
-                        take ? "take" : "move",
+                        board,
+                        capture ? "take" : "move",
                         user
                 )
         );
+        return capture;
     }
 
     @Override
@@ -151,7 +166,8 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public int countDrawGames(User user) {
-        return gameDao.getGamesByWhiteOrBlackAndResult(GameResult.DRAW, user).size();
+        return gameDao.getGamesByWhiteOrBlackAndResult(GameResult.DRAW, user).size()
+                + gameDao.getGamesByWhiteOrBlackAndResult(GameResult.STALEMATE, user).size();
     }
 
     @Override

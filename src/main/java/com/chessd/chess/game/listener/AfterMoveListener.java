@@ -7,7 +7,6 @@ import com.chessd.chess.game.service.CheckService;
 import com.chessd.chess.game.service.GameService;
 import com.chessd.chess.move.entity.Move;
 import com.chessd.chess.move.service.MoveService;
-import com.chessd.chess.move.service.MoveUpdateService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,26 +22,23 @@ import java.time.Instant;
 public class AfterMoveListener {
     private final CheckService checkService;
     private final MoveService moveService;
-    private final MoveUpdateService moveUpdateService;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final GameService gameService;
 
     @Autowired
-    public AfterMoveListener(CheckService checkService, MoveService moveService, MoveUpdateService moveUpdateService, ApplicationEventPublisher applicationEventPublisher, GameService gameService) {
+    public AfterMoveListener(CheckService checkService, MoveService moveService, ApplicationEventPublisher applicationEventPublisher, GameService gameService) {
         this.checkService = checkService;
         this.moveService = moveService;
-        this.moveUpdateService = moveUpdateService;
         this.applicationEventPublisher = applicationEventPublisher;
         this.gameService = gameService;
     }
 
 
     @EventListener
-    public void lookForCheck(AfterMoveEvent event) {
-        System.out.println("Uruchamiam AFterMove");
-        checkService.lookForChecks(event.getGame());
+    public void onAfterMove(AfterMoveEvent event) {
         this.saveMove(event);
-        moveUpdateService.updateAffectedFigures(event.getFigure(), event.getBoard(), event.getFrom());
+        // Legalne ruchy muszą być policzone jako ostatnie: na ich podstawie EndGameListener rozpoznaje mata i pata.
+        checkService.refreshAfterMove(event.getGame());
         applicationEventPublisher.publishEvent(new EndGameEvent(event));
     }
 

@@ -18,6 +18,8 @@ public enum Position {
     G1(0, 6), G2(1, 6), G3(2, 6), G4(3, 6), G5(4, 6), G6(5, 6), G7(6, 6), G8(7, 6),
     H1(0, 7), H2(1, 7), H3(2, 7), H4(3, 7), H5(4, 7), H6(5, 7), H7(6, 7), H8(7, 7);
 
+    private static final Position[] FIELDS = values();
+
     private final int row;
     private final int col;
 
@@ -26,9 +28,11 @@ public enum Position {
     }
 
     public static Optional<Position> fromRowCol(int row, int col){
-        return Arrays.stream(Position.values())
-                .filter(p -> p.getRow() == row && p.getCol() == col)
-                .findFirst();
+        if (row < 0 || row > 7 || col < 0 || col > 7) {
+            return Optional.empty();
+        }
+        // Kolejność pól w enumie: A1..A8, B1..B8, ..., H1..H8
+        return Optional.of(FIELDS[col * 8 + row]);
     }
 
     public static Optional<Position> fromColumnRow(Column col, int row){

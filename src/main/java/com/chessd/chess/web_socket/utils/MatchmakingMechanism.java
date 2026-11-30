@@ -32,6 +32,7 @@ public class MatchmakingMechanism {
             WebSocketSession session,
             Queue<WebSocketSession> waitingPlayers) {
         Map<String, Object> response = new HashMap<>();
+        waitingPlayers.removeIf(player -> !player.isOpen());
         if (waitingPlayers.isEmpty()) {
             response.put("result", false);
             return response;

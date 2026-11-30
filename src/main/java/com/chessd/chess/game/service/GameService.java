@@ -14,7 +14,12 @@ import java.util.Optional;
 public interface GameService {
     void startGame(Game game);
 
-    void move(String gameId, String from, String to, String color, boolean take, User user) throws Exception;
+    /**
+     * Sprawdza i wykonuje ruch.
+     *
+     * @return true, jeśli ruch był biciem
+     */
+    boolean move(String gameId, String from, String to, User user) throws Exception;
 
     void endGame(Game game, GameResult result);
 

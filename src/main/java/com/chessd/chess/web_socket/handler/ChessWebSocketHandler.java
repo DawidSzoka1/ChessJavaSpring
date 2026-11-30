@@ -1,7 +1,9 @@
 package com.chessd.chess.web_socket.handler;
 
+import com.chessd.chess.web_socket.message.ClientMessage;
 import com.chessd.chess.web_socket.message.CustomHandleTextMessage;
 import com.chessd.chess.web_socket.message.MessageToJS;
+import com.chessd.chess.web_socket.utils.SafeSession;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -27,37 +29,25 @@ public class ChessWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(@NotNull WebSocketSession session) throws Exception {
-        session.sendMessage(new TextMessage(new MessageToJS("start", "game starts now", true).toJson()));
+        SafeSession.of(session)
+                .sendMessage(new TextMessage(new MessageToJS("start", "game starts now", true).toJson()));
     }
 
     /**
-     * Handles text messages received from the client.
-     * Processes the message payload, updates the game state, and sends a response back to the client.
+     * Parses the message and passes it on. {@link CustomHandleTextMessage} sends all responses itself.
      *
      * @param session the {@link WebSocketSession} representing the connection.
      * @param message the {@link TextMessage} received from the client.
-     * @throws Exception if an error occurs while processing or responding to the message.
+     * @throws Exception if the message is not valid JSON.
      */
     @Override
     protected void handleTextMessage(@NotNull WebSocketSession session, @NotNull TextMessage message) throws Exception {
-        CustomHandleTextMessage gh = customHandleTextMessage.fromPayload(message.getPayload());
-        // Update the game state in the handler
-        customHandleTextMessage.setGameId(gh.getGameId());
-        customHandleTextMessage.setMessage(gh.getMessage());
-        customHandleTextMessage.setMessageType(gh.getMessageType());
-        customHandleTextMessage.setUserName(gh.getUserName());
-
-
-        // Process the message and send a response back to the client
-        session.sendMessage(new TextMessage(customHandleTextMessage.handleMessage(session).toJson()));
-
-        // Log the current state of the message handler
-        System.out.println(customHandleTextMessage);
+        customHandleTextMessage.handleGameMessage(
+                SafeSession.of(session), ClientMessage.fromPayload(message.getPayload()));
     }
 
     @Override
-    public void afterConnectionClosed(@NotNull WebSocketSession session, @NotNull CloseStatus status) throws Exception {
-        System.out.println("Connection closed: " + status.getReason());
-        customHandleTextMessage.closeConnection(session);
+    public void afterConnectionClosed(@NotNull WebSocketSession session, @NotNull CloseStatus status) {
+        customHandleTextMessage.closeConnection(SafeSession.of(session));
     }
 }

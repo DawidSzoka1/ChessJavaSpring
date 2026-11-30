@@ -6,21 +6,14 @@ import com.chessd.chess.figure.utils.Position;
 import com.chessd.chess.game.entity.Game;
 import com.chessd.chess.game.entity.GameType;
 import com.chessd.chess.game.event.EndGameEvent;
-import com.chessd.chess.game.event.ValidateMoveEvent;
-import com.chessd.chess.game.service.GameTypeService;
-import com.chessd.chess.game.service.RandomUniqIdGenerator;
 import com.chessd.chess.game.service.GameService;
+import com.chessd.chess.game.service.GameTypeService;
 import com.chessd.chess.game.utils.GameResult;
 import com.chessd.chess.user.entity.User;
 import com.chessd.chess.user.service.UserService;
+import com.chessd.chess.web_socket.utils.GameSessionRegistry;
 import com.chessd.chess.web_socket.utils.MatchmakingMechanism;
 import com.chessd.chess.web_socket.utils.UserHelper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,272 +22,273 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.io.IOException;
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.*;
+import java.security.Principal;
+import java.util.LinkedList;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.stream.Stream;
 
 /**
- * Handles WebSocket text messages related to chess game operations.
- * This component processes messages received from the client, performs appropriate actions
- * (e.g., handling moves, responding to pings), and returns a response to the client.
+ * Obsługuje wiadomości WebSocket: partię (ruchy, remis, poddanie) i szukanie przeciwnika.
+ * Komponent jest wspólny dla wszystkich graczy, więc nie przechowuje danych pojedynczej wiadomości.
  */
 @Slf4j
 @Component
-@Getter
-@Setter
-@NoArgsConstructor
 public class CustomHandleTextMessage {
-    private String message;
-    private String messageType;
-    private String gameId;
-    private String userName;
+    private final GameService gameService;
+    private final MatchmakingMechanism matchmakingMechanism;
+    private final UserService userService;
+    private final UserHelper userHelper;
+    private final FigureDao figureDao;
+    private final GameTypeService gameTypeService;
+    private final ApplicationEventPublisher applicationEventPublisher;
+    private final GameSessionRegistry sessions;
     /**
-     * The service used to manage chess game logic and state.
+     * Wiadomości z jednej partii są obsługiwane po kolei (różne partie mogą iść równolegle).
      */
-    private GameService gameService;
-    private RandomUniqIdGenerator randomUniqIdGenerator;
-    private MatchmakingMechanism matchmakingMechanism;
-    private UserService userService;
-    private UserHelper userHelper;
-    private final Map<String, Set<WebSocketSession>> sessionsByGame = new HashMap<>();
-    private FigureDao figureDao;
-    private GameTypeService gameTypeService;
-    private ApplicationEventPublisher applicationEventPublisher;
+    private final Object[] gameLocks = Stream.generate(Object::new).limit(64).toArray();
 
     @Autowired
     public CustomHandleTextMessage(GameService gameService,
-                                   RandomUniqIdGenerator randomUniqIdGenerator,
                                    MatchmakingMechanism matchmakingMechanism,
                                    UserService userService,
-                                   UserHelper userHelper, FigureDao figureDao, GameTypeService gameTypeService, ApplicationEventPublisher applicationEventPublisher) {
+                                   UserHelper userHelper,
+                                   FigureDao figureDao,
+                                   GameTypeService gameTypeService,
+                                   ApplicationEventPublisher applicationEventPublisher,
+                                   GameSessionRegistry sessions) {
         this.gameService = gameService;
         this.matchmakingMechanism = matchmakingMechanism;
-        this.randomUniqIdGenerator = randomUniqIdGenerator;
         this.userService = userService;
         this.userHelper = userHelper;
         this.figureDao = figureDao;
         this.gameTypeService = gameTypeService;
         this.applicationEventPublisher = applicationEventPublisher;
-    }
-
-    WebSocketSession opponent(Set<WebSocketSession> playersSession, User user) {
-        WebSocketSession opponent = null;
-        for (WebSocketSession session : playersSession) {
-            User temp = userHelper.userFromWebSession(session);
-            if (!temp.getUserName().equals(user.getUserName())) {
-                opponent = session;
-                break;
-            }
-        }
-        return opponent;
-    }
-
-    public MessageToJS registerSession(WebSocketSession session) {
-        MessageToJS messageToJS = new MessageToJS("START", "Dodano graczy", true);
-        if (!sessionsByGame.containsKey(gameId)) {
-            sessionsByGame.put(gameId, new LinkedHashSet<>(List.of(session)));
-            return messageToJS;
-        }
-        sessionsByGame.get(gameId).add(session);
-        return messageToJS;
+        this.sessions = sessions;
     }
 
     /**
-     * Processes a "move" message, validates the move, and updates the game state.
-     *
-     * @return a {@link MessageToJS} object representing the response to the client.
+     * Obsługuje wiadomość z partii i wysyła odpowiedzi do gracza oraz do pozostałych połączeń w partii.
      */
-    public MessageToJS handleMessageMove() throws IOException {
-        System.out.println("Handle message " + messageType + ": " + message);
-        User user = userService.findByUserName(userName);
-        if (user == null) {
-            return new MessageToJS("ERROR", "Zaloguj sie!", false);
-        }
-        WebSocketSession opponentSession = this.opponent(this.sessionsByGame.get(gameId), user);
-        String[] moveDetails = message.split("-");
+    public void handleGameMessage(WebSocketSession session, ClientMessage message) {
         try {
-            gameService.move(gameId,
-                    moveDetails[0],
-                    moveDetails[1],
-                    String.valueOf(message.charAt(0)),
-                    messageType.equals("take"),
-                    user);
+            synchronized (gameLocks[Math.floorMod(message.gameId().hashCode(), gameLocks.length)]) {
+                switch (message.messageType()) {
+                    case "move", "take" -> this.move(session, message);
+                    case "start" -> this.joinGame(session, message);
+                    case "getMoves" -> this.send(session, this.possibleMoves(message));
+                    case "offer_draw" -> this.sendToOpponent(session, message,
+                            new MessageToJS("DRAWOFFER", "Propozycja remisu", true));
+                    case "reject_draw" -> this.sendToOpponent(session, message,
+                            new MessageToJS("DRAWREJECT", "Remis odrzucony", true));
+                    case "accept_draw" -> this.acceptDraw(session, message);
+                    case "surrender" -> this.surrender(session, message);
+                    default -> this.send(session, this.pongMessage());
+                }
+            }
+        } catch (RuntimeException e) {
+            // Błędna wiadomość nie może zamknąć połączenia gracza.
+            log.warn("Nie udało się obsłużyć wiadomości {}", message, e);
+            this.send(session, this.error("Nie udało się obsłużyć wiadomości"));
+        }
+    }
+
+    public void closeConnection(WebSocketSession session) {
+        sessions.leave(session);
+    }
+
+    private void joinGame(WebSocketSession session, ClientMessage message) {
+        Optional<Game> game = gameService.getGameById(message.gameId());
+        if (game.isEmpty()) {
+            this.send(session, this.error("Nie ma takiej partii"));
+            return;
+        }
+        sessions.join(message.gameId(), session);
+        // Liczba ruchów pozwala przeglądarce wykryć, że coś zmieniło się między wczytaniem strony a połączeniem.
+        this.send(session, new MessageToJS("START", String.valueOf(game.get().getMoveCount()), true));
+        if (game.get().getResult() != GameResult.ONGOING) {
+            this.send(session, new MessageToJS("END", game.get().getResult().name(), true));
+        }
+    }
+
+    private void move(WebSocketSession session, ClientMessage message) {
+        User user = this.loggedInUser(session);
+        if (user == null) {
+            this.send(session, this.error("Zaloguj sie!"));
+            return;
+        }
+        String[] squares = message.message().split("-");
+        boolean capture;
+        try {
+            capture = gameService.move(message.gameId(), squares[0], squares[1], user);
         } catch (Exception e) {
-            StackTraceElement stackTraceElement = e.getStackTrace()[0];
-            return new MessageToJS("ERROR", stackTraceElement.getClassName() + " " +
-                    stackTraceElement.getMethodName() + " " + stackTraceElement.getLineNumber()
-                    , e.getMessage(), false);
+            this.send(session, this.error(this.rootMessage(e)));
+            return;
         }
-        if (opponentSession != null && opponentSession.isOpen()) {
-            opponentSession.sendMessage(
-                    new TextMessage(
-                            new MessageToJS("ENEMY", message, true).toJson())
-            );
+        this.send(session, new MessageToJS(capture ? "TAKE" : "MOVE", squares[1], true));
+        MessageToJS enemyMove = new MessageToJS("ENEMY", message.message(), true);
+        for (WebSocketSession other : sessions.inGame(message.gameId())) {
+            if (!other.getId().equals(session.getId())) {
+                this.send(other, enemyMove);
+            }
         }
-        return new MessageToJS(messageType.toUpperCase(), moveDetails[1], true);
+        this.announceEnd(message.gameId());
     }
 
-    public CustomHandleTextMessage fromPayload(String payload) throws JsonProcessingException {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.configure(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT, true);
-        return objectMapper.readValue(payload, CustomHandleTextMessage.class);
+    private void acceptDraw(WebSocketSession session, ClientMessage message) {
+        Optional<Game> game = this.gameOfPlayer(session, message);
+        if (game.isEmpty()) {
+            return;
+        }
+        applicationEventPublisher.publishEvent(new EndGameEvent(this, game.get(), GameResult.DRAW));
+        this.sendToOpponent(session, message, new MessageToJS("DRAWACCEPT", "Remis zaakceptowany", true));
+        this.announceEnd(message.gameId());
     }
 
+    private void surrender(WebSocketSession session, ClientMessage message) {
+        Optional<Game> game = this.gameOfPlayer(session, message);
+        if (game.isEmpty()) {
+            return;
+        }
+        String userName = session.getPrincipal().getName();
+        GameResult result = game.get().getWhite().getUserName().equals(userName)
+                ? GameResult.BLACK_WINS : GameResult.WHITE_WINS;
+        applicationEventPublisher.publishEvent(new EndGameEvent(this, game.get(), result));
+        this.sendToAll(message.gameId(), new MessageToJS("SURRENDER", "Gracz: " + userName + " sie poddal", true));
+        this.announceEnd(message.gameId());
+    }
+
+    /**
+     * Gdy partia się skończyła (mat, pat, remis, poddanie), mówi o tym wszystkim połączeniom w partii.
+     */
+    private void announceEnd(String gameId) {
+        gameService.getGameById(gameId)
+                .filter(game -> game.getResult() != GameResult.ONGOING)
+                .ifPresent(game -> this.sendToAll(gameId, new MessageToJS("END", game.getResult().name(), true)));
+    }
+
+    private MessageToJS possibleMoves(ClientMessage message) {
+        Optional<Game> game = gameService.getGameById(message.gameId());
+        Optional<Position> position = Position.fromString(message.message());
+        if (game.isEmpty() || position.isEmpty()) {
+            return new MessageToJS("MOVES", "", false);
+        }
+        Figure figure = figureDao.getFigureByPosition(position.get(), game.get());
+        if (figure == null) {
+            return new MessageToJS("MOVES", "", false);
+        }
+        return new MessageToJS("MOVES", String.join(",", figure.getMoves()), true);
+    }
+
+    /**
+     * Partia, jeśli zalogowany użytkownik w niej gra. W przeciwnym razie wysyła błąd.
+     */
+    private Optional<Game> gameOfPlayer(WebSocketSession session, ClientMessage message) {
+        Principal principal = session.getPrincipal();
+        Optional<Game> game = gameService.getGameById(message.gameId())
+                .filter(g -> principal != null
+                        && (g.getWhite().getUserName().equals(principal.getName())
+                        || g.getBlack().getUserName().equals(principal.getName())));
+        if (game.isEmpty()) {
+            this.send(session, this.error("Nie grasz w tej partii"));
+        }
+        return game;
+    }
+
+    private void sendToOpponent(WebSocketSession session, ClientMessage message, MessageToJS toSend) {
+        Optional<Game> game = this.gameOfPlayer(session, message);
+        if (game.isEmpty()) {
+            return;
+        }
+        String white = game.get().getWhite().getUserName();
+        String opponent = white.equals(session.getPrincipal().getName())
+                ? game.get().getBlack().getUserName() : white;
+        for (WebSocketSession other : sessions.inGame(message.gameId())) {
+            if (other.getPrincipal() != null && other.getPrincipal().getName().equals(opponent)) {
+                this.send(other, toSend);
+            }
+        }
+    }
+
+    private void sendToAll(String gameId, MessageToJS message) {
+        sessions.inGame(gameId).forEach(session -> this.send(session, message));
+    }
+
+    /**
+     * Zerwane połączenie jednego gracza nie może przerwać obsługi wiadomości drugiego.
+     */
+    private void send(WebSocketSession session, MessageToJS message) {
+        if (!session.isOpen()) {
+            return;
+        }
+        try {
+            session.sendMessage(new TextMessage(message.toJson()));
+        } catch (IOException | RuntimeException e) {
+            log.warn("Nie udało się wysłać wiadomości do sesji {}: {}", session.getId(), e.getMessage());
+        }
+    }
+
+    private User loggedInUser(WebSocketSession session) {
+        Principal principal = session.getPrincipal();
+        return principal == null ? null : userService.findByUserName(principal.getName());
+    }
+
+    private MessageToJS error(String text) {
+        return new MessageToJS("ERROR", "", text, false);
+    }
+
+    private String rootMessage(Throwable e) {
+        Throwable cause = e;
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause.getMessage();
+    }
 
     /**
      * Constructs a "pong" message response to keep the WebSocket connection alive.
      *
      * @return a {@link MessageToJS} object representing the pong response.
      */
-    public MessageToJS pongMessage() {
+    private MessageToJS pongMessage() {
         return new MessageToJS("PONG", "pong", true);
     }
 
+    /**
+     * Obsługuje wiadomość z lobby. Kolejki są wspólne, więc wywołujący musi trzymać ich blokadę.
+     */
+    public MessageToJS handleLobbyMessage(WebSocketSession session, ClientMessage message,
+                                          Map<GameType, Queue<WebSocketSession>> waitingPlayers) {
+        return switch (message.messageType()) {
+            case "queue" -> this.queueMessage(session, message, waitingPlayers);
+            case "cancel" -> {
+                waitingPlayers.values().forEach(queue -> queue.remove(session));
+                yield new MessageToJS("CANCEL", message.gameId(), true);
+            }
+            default -> this.pongMessage();
+        };
+    }
 
-    public MessageToJS queueMessage(WebSocketSession session, Map<GameType, Queue<WebSocketSession>> waitingPlayers) throws IOException {
-        GameType gameType = gameTypeService.findByType(message);
+    private MessageToJS queueMessage(WebSocketSession session, ClientMessage message,
+                                     Map<GameType, Queue<WebSocketSession>> waitingPlayers) {
+        GameType gameType = gameTypeService.findByType(message.message());
         if (gameType == null) {
             return new MessageToJS("BADREQUEST", "", false);
         }
+        // Gracz czeka najwyżej w jednej kolejce, więc podwójne kliknięcie nie połączy go z samym sobą.
+        waitingPlayers.values().forEach(queue -> queue.remove(session));
         Queue<WebSocketSession> waitingByGameType = waitingPlayers
-                .computeIfAbsent(gameType, gameType2 -> new LinkedList<>());
+                .computeIfAbsent(gameType, type -> new LinkedList<>());
         Map<String, Object> response = matchmakingMechanism.lookForOpponent(session, waitingByGameType);
         if (!(Boolean) response.get("result")) {
             waitingByGameType.add(session);
             return new MessageToJS("QUEUE", "waiting for other player..", true);
         }
-        User player1 = userHelper.userFromWebSession((WebSocketSession) response.get("player1"));
-        User player2 = userHelper.userFromWebSession((WebSocketSession) response.get("player2"));
-        String createdId = matchmakingMechanism.createGame(player1, player2, gameType);
-        ((WebSocketSession) response.get("player2"))
-                .sendMessage(new TextMessage(new MessageToJS("FOUND", createdId, true).toJson()));
+        WebSocketSession opponent = (WebSocketSession) response.get("player2");
+        String createdId = matchmakingMechanism.createGame(
+                userHelper.userFromWebSession(session), userHelper.userFromWebSession(opponent), gameType);
+        this.send(opponent, new MessageToJS("FOUND", createdId, true));
         return new MessageToJS("FOUND", createdId, true);
-    }
-
-    public MessageToJS cancelMessage(WebSocketSession session, Map<GameType, Queue<WebSocketSession>> waitingPlayers) {
-        GameType gameType = gameTypeService.findByType(message);
-        Queue<WebSocketSession> waitingByGameType = waitingPlayers
-                .computeIfAbsent(gameType, gameType2 -> new LinkedList<>());
-        waitingByGameType.removeIf(player -> player.equals(session));
-        return new MessageToJS("CANCEL", gameId, true);
-    }
-
-
-    public MessageToJS checkMoves() {
-        String moveDetails = message;
-        Optional<Game> temp = gameService.getGameById(this.gameId);
-        if (temp.isEmpty()) {
-            return new MessageToJS("MOVES", "", false);
-        }
-        Game game = temp.get();
-        log.info(moveDetails);
-        Optional<Position> tempPos = Position.fromString(moveDetails);
-        if (tempPos.isEmpty()) {
-            return new MessageToJS("MOVES", "", false);
-        }
-        Position position = tempPos.get();
-        Figure current = figureDao.getFigureByPosition(
-                position,
-                game);
-        if (current == null) {
-            return new MessageToJS("MOVES", "", false);
-        }
-        StringBuilder moves = new StringBuilder();
-        Iterator<String> iterator = current.getMoves().iterator();
-        while (iterator.hasNext()) {
-            moves.append(iterator.next());
-            if (iterator.hasNext()) {
-                moves.append(",");
-            }
-        }
-        return new MessageToJS("MOVES", moves.toString(), true);
-    }
-
-
-    public void closeConnection(WebSocketSession session) {
-        this.sessionsByGame.get(gameId).remove(session);
-        if (this.sessionsByGame.get(gameId).isEmpty()) {
-            this.sessionsByGame.remove(gameId);
-        }
-    }
-
-    public MessageToJS drawHandle(MessageToJS messageToJS) throws  IOException{
-        User user = userService.findByUserName(this.userName);
-        WebSocketSession opponent = this.opponent(this.sessionsByGame.get(this.gameId), user);
-        if(opponent != null && opponent.isOpen()){
-            opponent.sendMessage(new TextMessage(
-                    messageToJS.toJson()
-            ));
-        }
-        return new MessageToJS("ERROR", "NIE MA OPPONENTA", false);
-    }
-
-    public MessageToJS sendDrawRequest() throws IOException {
-       return this.drawHandle(new MessageToJS("DRAWOFFER", "Propozycja remisu", true));
-    }
-
-    public MessageToJS acceptDraw() throws IOException {
-        Optional<Game> opt = gameService.getGameById(this.gameId);
-        if(opt.isEmpty()){
-            return new MessageToJS("ERROR", "Nie ma takiej gry", false);
-        }
-        applicationEventPublisher.publishEvent(new EndGameEvent(this, opt.get(), GameResult.DRAW));
-        return this.drawHandle(new MessageToJS("DRAWACCEPT", "Remis zaakceptowany", true));
-    }
-
-    public MessageToJS rejectDraw() throws IOException{
-        return this.drawHandle(new MessageToJS("DRAWREJECT", "Remis odrzucony", true));
-    }
-
-
-    public MessageToJS surrender() throws IOException {
-        Optional<Game> opt = gameService.getGameById(this.gameId);
-        if(opt.isEmpty()){
-            return new MessageToJS("ERROR", "Nie ma takiej gry", false);
-        }
-        Game game = opt.get();
-        User user = userService.findByUserName(this.userName);
-        GameResult gameResult = game.getWhite().equals(user) ? GameResult.BLACK_WINS
-                : GameResult.WHITE_WINS;
-        applicationEventPublisher.publishEvent(new EndGameEvent(this, game, gameResult));
-        for(WebSocketSession s: this.sessionsByGame.get(this.gameId)){
-            if(s.isOpen()){
-                s.sendMessage(new TextMessage(
-                        new MessageToJS("SURRENDER", "Gracz: " + userName + " sie poddal" , true).toJson()
-                ));
-            }
-        }
-        return new MessageToJS("SURRENDER", "Gracz: " + userName + " sie poddal" , true);
-    }
-    /**
-     * Handles the received message based on its type.
-     * Delegates to appropriate handlers (e.g., move handling, pong response).
-     *
-     * @return a {@link MessageToJS} object representing the response to the client.
-     */
-    public MessageToJS handleMessage(WebSocketSession session) throws IOException {
-        return switch (messageType) {
-            case "move", "take" -> this.handleMessageMove();
-            case "start" -> this.registerSession(session);
-            case "getMoves" -> this.checkMoves();
-            case "offer_draw" -> this.sendDrawRequest();
-            case "accept_draw" -> this.acceptDraw();
-            case "reject_draw" -> this.rejectDraw();
-            case "surrender" -> this.surrender();
-            default -> this.pongMessage();
-        };
-    }
-
-    public MessageToJS handleMessage(WebSocketSession session, Map<GameType, Queue<WebSocketSession>> waitingPlayers) throws IOException {
-        return switch (messageType) {
-            case "queue" -> this.queueMessage(session, waitingPlayers);
-            case "cancel" -> this.cancelMessage(session, waitingPlayers);
-            default -> this.pongMessage();
-        };
-    }
-
-    @Override
-    public String toString() {
-        return "message=" + message + " " + messageType;
     }
 }

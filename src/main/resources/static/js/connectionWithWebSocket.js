@@ -149,10 +149,35 @@ export default class CustomWebSocket {
                 case "SURRENDER":
                     this.messageSurrender(data);
                     break;
+                case "START":
+                    this.messageStart(data);
+                    break;
+                case "END":
+                    this.messageEnd();
+                    break;
                 default:
                     this.messagePong();
             }
         };
+    }
+
+    /**
+     * Reloads the board when a move was made after the page was rendered but before the socket joined the game.
+     * @param {Object} data - The message; its content is the current number of moves.
+     */
+    messageStart(data) {
+        if (data.content !== document.getElementById("game").dataset.moves) {
+            window.location.reload();
+        }
+    }
+
+    /**
+     * The game is over: shows the result panel (rendered by the server) to both players.
+     */
+    messageEnd() {
+        if (document.getElementById("mini-game-end-panel") === null) {
+            setTimeout(() => window.location.reload(), 800);
+        }
     }
 
     messageSurrender(data){

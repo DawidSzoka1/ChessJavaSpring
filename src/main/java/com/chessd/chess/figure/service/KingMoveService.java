@@ -1,7 +1,6 @@
 package com.chessd.chess.figure.service;
 
 import com.chessd.chess.figure.entity.Figure;
-import com.chessd.chess.game.service.CheckService;
 import com.chessd.chess.move.service.MoveService;
 import com.chessd.chess.figure.utils.Position;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,12 +14,10 @@ import java.util.List;
 @Service
 public class KingMoveService implements FigureMoveService {
     private final MoveService moveService;
-    private final CheckService checkService;
 
     @Autowired
-    public KingMoveService(@Lazy MoveService moveService, @Lazy CheckService checkService) {
+    public KingMoveService(@Lazy MoveService moveService) {
         this.moveService = moveService;
-        this.checkService = checkService;
     }
 
     @Override
@@ -42,9 +39,8 @@ public class KingMoveService implements FigureMoveService {
 
                 Figure targetFigure = board.get(newPosition);
                 boolean isFieldEmptyOrEnemy = (targetFigure == null || targetFigure.getColor().equals(figure.getOpponent()));
-                boolean isFieldSafe = !checkService.isFieldAttacked(newPosition.toString(), figure.getGame(), figure.getOpponent());
 
-                if (isFieldEmptyOrEnemy && isFieldSafe) {
+                if (isFieldEmptyOrEnemy) {
                     moves.add(newPosition.toString());
                 }
             }

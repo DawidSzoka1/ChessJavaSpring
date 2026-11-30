@@ -1,99 +1,92 @@
 package com.chessd.chess.game.service;
 
-import com.chessd.chess.game.entity.Game;
 import com.chessd.chess.figure.entity.Figure;
+import com.chessd.chess.figure.entity.Pawn;
 import com.chessd.chess.figure.repository.FigureDao;
-import com.chessd.chess.figure.service.FigureMoveService;
 import com.chessd.chess.figure.service.FigureMoveServiceFactory;
 import com.chessd.chess.figure.utils.Position;
-import com.chessd.chess.move.service.MoveService;
+import com.chessd.chess.game.entity.Game;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 
+/**
+ * Szach i legalność ruchów. Próbne ruchy wykonuje na kopii mapy z planszą, więc nie zmienia figur
+ * (wcześniej przestawiał prawdziwe figury i cofał ruch).
+ */
 @Service
 public class CheckServiceImpl implements CheckService {
-    private final MoveService moveService;
-    private final GameService gameService;
     private final FigureDao figureDao;
     private final FigureMoveServiceFactory serviceFactory;
+    private final GameService gameService;
 
     @Autowired
-    public CheckServiceImpl(FigureDao figureDao, FigureMoveServiceFactory serviceFactory, MoveService moveService, GameService gameService) {
+    public CheckServiceImpl(FigureDao figureDao, FigureMoveServiceFactory serviceFactory, GameService gameService) {
         this.figureDao = figureDao;
         this.serviceFactory = serviceFactory;
-        this.moveService = moveService;
         this.gameService = gameService;
     }
 
     @Override
-    public boolean isFieldAttacked(String move, Game game, String color) {
-        Optional<Figure> attacker = figureDao.getFigureByPossibleMovesAndColor(game, move, color);
-        return attacker.isPresent();
-    }
-
-    @Override
-    public void lookForChecks(Game game) {
-        System.out.println("Szukam szacha: ");
-        Figure king = figureDao.getKing(game, game.getNextMove());
-        System.out.println(king.getPosition());
-        Optional<Figure> attacker = figureDao
-                .getFigureByPossibleMovesAndColor(game, king.getOpponent(), king.getPosition().toString());
-        if (attacker.isPresent()) {
-            System.out.println("mam szacha: ");
-            game.setCheckStatus(king.getColor());
-            this.restrictMovesInCheck(game, king);
-        } else {
-            game.setCheckStatus("N");
+    public void refreshAfterMove(Game game) {
+        HashMap<Position, Figure> board = gameService.getBoard(game);
+        for (Figure figure : board.values()) {
+            figure.setMoves(this.getLegalMoves(figure, board));
+            figureDao.update(figure);
         }
+        String color = game.getNextMove();
+        game.setCheckStatus(this.isInCheck(color, board) ? color : "N");
         gameService.update(game);
     }
 
     @Override
-    public boolean isKingSafeAfterMove(Figure figure, String move, Game game) {
-        System.out.println("Sprawdzam krola czy bezpieczny: ");
-        Figure king = figureDao.getKing(game, figure.getColor());
-        if (figure.getName().equals("king")) {
-            figure = king;
-        }
-        HashMap<Position, Figure> board = gameService.getBoard(game);
-        Position positionRem = figure.getPosition();
-        board.remove(positionRem);
-        moveService.makeMove(figure, move, board);
-        board.put(figure.getPosition(), figure);
-        boolean check = isKingUnderAttack(king,
-                board,
-                figureDao.getAllFiguresByColor(game, king.getOpponent()));
-        moveService.makeMove(figure, positionRem.toString(), gameService.getBoard(game));
-        return !check;
+    public List<String> getLegalMoves(Figure figure, HashMap<Position, Figure> board) {
+        List<String> moves = serviceFactory.getMoveService(figure.getName()).getAvailableMoves(figure, board);
+        moves.removeIf(move -> !this.isKingSafeAfterMove(figure, Position.fromString(move).orElseThrow(), board));
+        return moves;
     }
 
     @Override
-    public void restrictMovesInCheck(Game game, Figure king) {
-        FigureMoveService figureMoveService;
-        List<Figure> figures = figureDao.getAllFiguresByColor(game, king.getColor());
-        for (Figure figure : figures) {
-            figureMoveService = serviceFactory.getMoveService(figure.getName());
-            List<String> legalMoves = figureMoveService.getAvailableMoves(figure, gameService.getBoard(game));
-            legalMoves.removeIf(move -> !this.isKingSafeAfterMove(figure, move, game));
-            figure.setMoves(legalMoves);
-            figureDao.update(figure);
-        }
+    public boolean isInCheck(String color, HashMap<Position, Figure> board) {
+        return board.entrySet().stream()
+                .filter(field -> this.isKing(field.getValue(), color))
+                .anyMatch(field -> this.isAttacked(field.getKey(), color, board));
     }
 
-    private boolean isKingUnderAttack(Figure king, HashMap<Position, Figure> board, List<Figure> enemyFigures) {
-        if (king == null) return false;
-        FigureMoveService figureMoveService;
-        for (Figure f : enemyFigures) {
-            figureMoveService = serviceFactory.getMoveService(f.getName());
-            f.setMoves(figureMoveService.getAvailableMoves(f, board));
-            if (moveService.checkIfMoveInAvailableMoves(f, king.getPosition().toString(), board)) {
-                return true;
-            }
+    @Override
+    public boolean isKingSafeAfterMove(Figure figure, String move, Game game) {
+        return this.isKingSafeAfterMove(figure, Position.fromString(move).orElseThrow(), gameService.getBoard(game));
+    }
+
+    private boolean isKingSafeAfterMove(Figure figure, Position target, HashMap<Position, Figure> board) {
+        HashMap<Position, Figure> afterMove = new HashMap<>(board);
+        afterMove.remove(figure.getPosition());
+        // Nadpisuje zbitą figurę, więc nie liczy się już ona jako atakująca.
+        afterMove.put(target, figure);
+        return !this.isInCheck(figure.getColor(), afterMove);
+    }
+
+    private boolean isKing(Figure figure, String color) {
+        return figure.getName().equals("king") && figure.getColor().equals(color);
+    }
+
+    private boolean isAttacked(Position field, String color, HashMap<Position, Figure> board) {
+        return board.values().stream()
+                .filter(enemy -> !enemy.getColor().equals(color))
+                .anyMatch(enemy -> this.attacks(enemy, field, board));
+    }
+
+    private boolean attacks(Figure figure, Position field, HashMap<Position, Figure> board) {
+        int rows = field.getRow() - figure.getRow();
+        int cols = Math.abs(field.getCol() - figure.getCol());
+        if (figure instanceof Pawn pawn) {
+            // Pionek atakuje tylko na ukos; jego ruch do przodu nie daje szacha.
+            return rows == pawn.getDirection() && cols == 1;
         }
-        return false;
+        return serviceFactory.getMoveService(figure.getName())
+                .getAvailableMoves(figure, board)
+                .contains(field.toString());
     }
 }

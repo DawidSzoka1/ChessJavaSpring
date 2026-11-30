@@ -3,9 +3,7 @@ package com.chessd.chess.figure.service;
 import com.chessd.chess.figure.entity.Figure;
 import com.chessd.chess.figure.entity.Pawn;
 import com.chessd.chess.move.service.MoveService;
-import com.chessd.chess.figure.utils.Column;
 import com.chessd.chess.figure.utils.Position;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -14,7 +12,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
-@Slf4j
 @Service
 public class PawnMoveService implements FigureMoveService {
     private final MoveService moveService;
@@ -28,20 +25,25 @@ public class PawnMoveService implements FigureMoveService {
     public List<String> getAvailableMoves(Figure figure, HashMap<Position, Figure> board) {
         ArrayList<String> moves = new ArrayList<>();
         int direction = ((Pawn) figure).getDirection();
-        int row = figure.getRow();
-        String col = Column.fromIndex(figure.getCol()).orElseThrow().name();
-        Figure possibleBlock = board.get(Position.fromRowCol(row + direction, figure.getCol()).orElseThrow());
-        log.info("ZMIENIAMY DLA: {}", figure);
-        log.info(Position.fromRowCol(row + direction, figure.getCol()).get().toString());
-        if (possibleBlock == null) {
-            moves.add(col + (row + direction + 1));
+        int nextRow = figure.getRow() + direction;
+        // Promocji jeszcze nie ma, więc pionek nie może wejść na ostatnią linię.
+        if (nextRow <= 0 || nextRow >= 7) {
+            return moves;
         }
-        if ((row == 1 && figure.getColor().equals("W")) ||
-                (row == 6 && figure.getColor().equals("B"))) {
-            moves.add(col + (row + direction * 2 + 1));
+        if (this.isEmpty(nextRow, figure.getCol(), board)) {
+            moves.add(Position.fromRowCol(nextRow, figure.getCol()).orElseThrow().toString());
+            boolean onStartRow = figure.getRow() == (direction == 1 ? 1 : 6);
+            // Ruch o dwa pola tylko wtedy, gdy oba są wolne (pionek nie przeskakuje figur).
+            if (onStartRow && this.isEmpty(nextRow + direction, figure.getCol(), board)) {
+                moves.add(Position.fromRowCol(nextRow + direction, figure.getCol()).orElseThrow().toString());
+            }
         }
         moves.addAll(availableTakes(figure, board));
         return moves;
+    }
+
+    private boolean isEmpty(int row, int col, HashMap<Position, Figure> board) {
+        return board.get(Position.fromRowCol(row, col).orElseThrow()) == null;
     }
 
     public List<String> availableTakes(Figure figure, HashMap<Position, Figure> board) {

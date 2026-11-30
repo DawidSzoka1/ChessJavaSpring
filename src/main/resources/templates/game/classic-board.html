@@ -52,8 +52,9 @@
                         </div>
                         <div th:if="${!game.result.name().equals('ONGOING')}"
                              id="mini-game-end-panel"
+                             th:with="isDraw=${game.result.name().equals('DRAW') || game.result.name().equals('STALEMATE')}"
                              th:class="${'game-end-panel ' +
-                                (game.result.name().equals('DRAW') ? 'panel-draw' :
+                                (isDraw ? 'panel-draw' :
                                  ((player != null &&
                                    ((game.result.name().equals('WHITE_WINS') && player.userName.equals(white?.userName)) ||
                                     (game.result.name().equals('BLACK_WINS') && player.userName.equals(black?.userName)))) ? 'panel-win' : 'panel-loss'))}">
@@ -61,7 +62,7 @@
                             <button class="close-btn" onclick="closeMiniPanel()">&times;</button>
 
                             <span class="result-icon">
-                                <th:block th:if="${game.result.name().equals('DRAW')}">🤝</th:block>
+                                <th:block th:if="${isDraw}">🤝</th:block>
                                 <th:block
                                         th:if="${game.result.name().equals('WHITE_WINS') || game.result.name().equals('BLACK_WINS')}">
                                     <th:block th:if="${player != null &&
@@ -75,7 +76,7 @@
 
 
                             <div class="result-title">
-                                <th:block th:if="${game.result.name().equals('DRAW')}">Remis!</th:block>
+                                <th:block th:if="${isDraw}">Remis!</th:block>
                                 <th:block
                                         th:if="${game.result.name().equals('WHITE_WINS') || game.result.name().equals('BLACK_WINS')}">
                                     <th:block th:if="${player != null &&
@@ -95,7 +96,8 @@
                             <div class="result-subtitle" th:text="${game.result.name().equals('WHITE_WINS') ?
                              'Białe wygrały (' + game.winner.userName + ')' :
                                 (game.result.name().equals('BLACK_WINS') ?
-                                'Czarne wygrały (' + game.winner.userName + ')' : 'Partia zakończona remisem')}">
+                                'Czarne wygrały (' + game.winner.userName + ')' :
+                                (game.result.name().equals('STALEMATE') ? 'Pat: partia zakończona remisem' : 'Partia zakończona remisem'))}">
                             </div>
 
                             <!-- Mini statystyki -->
@@ -112,7 +114,7 @@
                                 <div class="mini-stat">
                                     <span class="mini-stat-label">Punkty</span>
                                     <span class="mini-stat-value">
-                                        <th:block th:if="${game.result.name().equals('DRAW')}">
+                                        <th:block th:if="${isDraw}">
                                             <span class="points-display points-neutral">+2</span>
                                         </th:block>
                                         <th:block th:if="${player != null &&
@@ -123,7 +125,7 @@
                                         <th:block th:if="${player != null &&
                                             !((game.result.name().equals('WHITE_WINS') && player.userName.equals(white?.userName)) ||
                                               (game.result.name().equals('BLACK_WINS') && player.userName.equals(black?.userName))) &&
-                                            !game.result.name().equals('DRAW')}">
+                                            !isDraw}">
                                             <span class="points-display points-negative">-20</span>
                                         </th:block>
                                     </span>
@@ -190,7 +192,7 @@
         </main>
     </div>
 </div>
-<div hidden="hidden" id="game" th:data-id="${game.gameId}"></div>
+<div hidden="hidden" id="game" th:data-id="${game.gameId}" th:data-moves="${game.moveCount}"></div>
 
 <div hidden="hidden" id="user"
      th:data-username="${#authentication.principal != 'anonymousUser' ? #authentication.principal?.username : ''}"></div>
