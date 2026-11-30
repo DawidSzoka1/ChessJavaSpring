@@ -34,11 +34,10 @@
                         </div>
                     </a>
                     <div class="chessboard-container">
-                        <div id="chessboard" th:class="${player != null ?
-                            (player.userName.equals(white.userName) ? 'board-flipped' : '') : ''}">
+                        <div id="chessboard" th:class="${player != null and player.userName.equals(black.userName) ? '' : 'board-flipped'}">
                             <div th:each="row, statRow : ${gameBoard}" class="g-0 chessboard">
                                 <div th:each="col, statCol : ${row}"
-                                     th:class="${(statRow.index + statCol.index) % 2 == 0 ? 'square white' : 'square black'}">
+                                     th:class="${(statRow.index + statCol.index) % 2 == 0 ? 'square black' : 'square white'}">
 
                                     <div class="square-content"
                                          th:id="${columns[statCol.index] + '' + (statRow.index+1) + '-'}">

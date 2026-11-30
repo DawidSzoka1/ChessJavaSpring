@@ -456,6 +456,9 @@ tr:hover {
 .chessboard {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
+    /* Kolumny od prawej do lewej (h…a): bez obrotu to widok czarnych, po obrocie
+       o 180° (.board-flipped) widok białych z kolumną „a” po lewej. */
+    direction: rtl;
     width: 100%;
     height: 100%;
     margin: 0;

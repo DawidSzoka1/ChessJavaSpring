@@ -69,6 +69,10 @@ public class RankingPositionServiceImpl implements RankingPositionService {
     @Override
     public RankingPosition findByUserAndGameType(User user, GameType gameType) {
         Ranking ranking = rankingService.findByGameType(gameType);
+        if (ranking == null) {
+            // Nie każdy tryb gry ma ranking (np. Rapid, Custom)
+            return null;
+        }
         RankingPosition rankingPosition = rankingPositionDao.findByUserAndRanking(user, ranking);
         if (rankingPosition == null) {
             RankingPositionKey key = new RankingPositionKey(user.getId(), ranking.getId());
@@ -106,12 +110,21 @@ public class RankingPositionServiceImpl implements RankingPositionService {
 
     @Override
     public void updateRanking(Ranking ranking) {
+        // Pozycje liczone od nowa wg punktów. Ta sama liczba punktów = ta sama pozycja,
+        // a następna osoba dostaje pozycję o tyle dalej, ilu graczy jest przed nią (1, 2, 2, 4).
         List<RankingPosition> all = this.findAllByRankingOrderByPoints(ranking);
-        int currentPosition = 1;
-        for(RankingPosition temp: all){
-            temp.setPosition(currentPosition);
-            currentPosition++;
-            this.save(temp);
+        int position = 0;
+        Integer previousPoints = null;
+        for (int i = 0; i < all.size(); i++) {
+            RankingPosition current = all.get(i);
+            if (previousPoints == null || current.getPoints() != previousPoints) {
+                position = i + 1;
+                previousPoints = current.getPoints();
+            }
+            if (current.getPosition() != position) {
+                current.setPosition(position);
+                this.save(current);
+            }
         }
     }
 

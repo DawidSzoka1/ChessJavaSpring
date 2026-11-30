@@ -1,7 +1,7 @@
 package com.chessd.chess.game.service;
 
-import com.chessd.chess.game.entity.Game;
 import com.chessd.chess.figure.repository.FigureDao;
+import com.chessd.chess.game.entity.Game;
 import com.chessd.chess.game.entity.GameType;
 import com.chessd.chess.game.utils.GameResult;
 import com.chessd.chess.ranking.entity.Ranking;
@@ -9,98 +9,37 @@ import com.chessd.chess.ranking.entity.RankingPosition;
 import com.chessd.chess.ranking.service.RankingPositionService;
 import com.chessd.chess.ranking.service.RankingService;
 import com.chessd.chess.user.entity.User;
+import com.chessd.chess.user.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EndGameServiceImpl implements EndGameService {
+    static final int WIN_POINTS = 20;
+    static final int LOSS_POINTS = 20;
+    static final int DRAW_POINTS = 2;
+
     private final FigureDao figureDao;
     private final GameService gameService;
     private final RankingPositionService rankingPositionService;
     private final RankingService rankingService;
+    private final UserService userService;
 
     @Autowired
-    public EndGameServiceImpl(FigureDao figureDao, GameService gameService, RankingPositionService rankingPositionService, RankingService rankingService, RankingService rankingService1) {
+    public EndGameServiceImpl(FigureDao figureDao, GameService gameService,
+                              RankingPositionService rankingPositionService, RankingService rankingService,
+                              UserService userService) {
         this.figureDao = figureDao;
         this.gameService = gameService;
         this.rankingPositionService = rankingPositionService;
-        this.rankingService = rankingService1;
+        this.rankingService = rankingService;
+        this.userService = userService;
     }
 
     @Override
     public boolean lookForEndGame(Game game, String color) {
-        System.out.println("Szukam konca gry!!!!");
         return figureDao.possibleMoveByColor(game, color);
-    }
-
-    private void endGame(Game game, GameResult gameResult) {
-        GameResult result = gameResult == null ? GameResult.fromCheckStatus(game.getCheckStatus()) : gameResult;
-        gameService.endGame(game, result);
-    }
-
-    private void processLosser(User losser, GameType gameType) {
-        RankingPosition rankingLosser =
-                rankingPositionService.findByUserAndGameType(losser, gameType);
-        rankingLosser.setPoints(Math.max(rankingLosser.getPoints() - 20, 0));
-        rankingPositionService.save(rankingLosser);
-        this.updateRankingPositions(rankingLosser, gameType);
-    }
-
-    private void processWinner(User winner, GameType gameType) {
-        RankingPosition rankingWinner =
-                rankingPositionService.findByUserAndGameType(winner, gameType);
-        rankingWinner.setPoints(rankingWinner.getPoints() + 20);
-        rankingPositionService.save(rankingWinner);
-        this.updateRankingPositions(rankingWinner, gameType);
-    }
-
-    private void processDraw(Game game) {
-        GameType gameType = game.getGameType();
-        RankingPosition rankingPlayerWhite =
-                rankingPositionService.findByUserAndGameType(game.getWhite(), gameType);
-        RankingPosition rankingPlayerBlack =
-                rankingPositionService.findByUserAndGameType(game.getBlack(), gameType);
-        rankingPlayerWhite.setPoints(rankingPlayerWhite.getPoints() + 2);
-        rankingPlayerBlack.setPoints(rankingPlayerBlack.getPoints() + 2);
-        rankingPositionService.save(rankingPlayerBlack);
-        rankingPositionService.save(rankingPlayerWhite);
-        this.updateRankingPositions(rankingPlayerBlack, gameType);
-    }
-
-    private void updateRankingPositions(RankingPosition changed, GameType gameType) {
-        Ranking ranking = rankingService.findByGameType(gameType);
-        rankingPositionService.updateRanking(ranking);
-        resolveSamePointConflicts(changed, ranking);
-    }
-
-    private void resolveSamePointConflicts(RankingPosition changed, Ranking ranking) {
-        List<RankingPosition> samePointPositions = rankingPositionService.findAllByPointsAndRanking(changed.getPoints(), ranking);
-        if (samePointPositions == null || samePointPositions.size() <= 1) {
-            return;
-        }
-        handleSamePosition(samePointPositions);
-    }
-
-    private void handleSamePosition(List<RankingPosition> samePosition) {
-        int highestPosition = rankingPositionService.topPosition(samePosition);
-        for (RankingPosition position : samePosition) {
-            position.setPosition(highestPosition);
-            rankingPositionService.save(position);
-        }
-    }
-
-    private void processPoints(Game game) {
-        User winner = game.getWinner();
-        if (winner == null) {
-            this.processDraw(game);
-        } else {
-            GameType gameType = game.getGameType();
-            User losser = winner.equals(game.getBlack()) ? game.getWhite() : game.getBlack();
-            this.processWinner(winner, gameType);
-            this.processLosser(losser, gameType);
-        }
     }
 
     @Override
@@ -108,9 +47,55 @@ public class EndGameServiceImpl implements EndGameService {
         this.handleAfterGame(game, null);
     }
 
+    /**
+     * Kończy partię i nalicza punkty. Partia, która już się skończyła (np. drugie „Poddaj się”
+     * albo remis po macie), jest pomijana, żeby punkty nie naliczyły się dwa razy.
+     */
     @Override
+    @Transactional
     public void handleAfterGame(Game game, GameResult gameResult) {
-        this.endGame(game, gameResult);
-        this.processPoints(game);
+        Game current = gameService.getGameById(game.getGameId()).orElse(game);
+        if (current.getResult() != GameResult.ONGOING) {
+            return;
+        }
+        GameResult result = gameResult == null ? GameResult.fromCheckStatus(current.getCheckStatus()) : gameResult;
+        gameService.endGame(current, result);
+        this.processPoints(current);
+    }
+
+    private void processPoints(Game game) {
+        User white = game.getWhite();
+        User black = game.getBlack();
+        User winner = game.getWinner();
+        if (winner == null) {
+            this.addPoints(game, white, DRAW_POINTS);
+            this.addPoints(game, black, DRAW_POINTS);
+        } else {
+            User loser = winner.equals(black) ? white : black;
+            this.addPoints(game, winner, WIN_POINTS);
+            this.addPoints(game, loser, -LOSS_POINTS);
+        }
+        Ranking ranking = rankingService.findByGameType(game.getGameType());
+        if (ranking != null) {
+            rankingPositionService.updateRanking(ranking);
+        }
+    }
+
+    /**
+     * Zmienia punkty gracza w rankingu trybu gry (jeśli ten tryb ma ranking) i ogólny ranking gracza
+     * pokazywany w lobby („Twój ranking”). Punkty nie spadają poniżej zera.
+     */
+    private void addPoints(Game game, User user, int delta) {
+        if (user == null) {
+            return;
+        }
+        GameType gameType = game.getGameType();
+        RankingPosition position = rankingPositionService.findByUserAndGameType(user, gameType);
+        if (position != null) {
+            position.setPoints(Math.max(position.getPoints() + delta, 0));
+            rankingPositionService.save(position);
+        }
+        user.setRanking(Math.max(user.getRanking() + delta, 0));
+        userService.save(user);
     }
 }

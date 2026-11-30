@@ -21,28 +21,20 @@ FROM user;
 INSERT INTO role
 values (1, 'ROLE_BASE'),
        (2, 'ROLE_ADMIN');
-# password is haslo
-INSERT INTO user (enable, id, ranking, password, username, is_guest, authorization, created)
-VALUES (true, 1, 25, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'jan_kowalski', FALSE, 'Admin',
+-- hasło wszystkich kont: haslo
+INSERT INTO user (enable, id, ranking, password, username, is_guest, created)
+VALUES (true, 1, 25, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'jan_kowalski', FALSE,
         TIMESTAMP '2024-03-01 15:30:00'),
-       (true, 2, 30, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'anna_nowak', FALSE, 'Admin',
+       (true, 2, 30, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'anna_nowak', FALSE,
         TIMESTAMP '2024-03-01 15:30:00'),
-       (true, 3, 45, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'michal_adamczyk', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00'),
-       (true, 4, 22, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'kasia_kwiatkowska', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-12 15:30:00'),
-       (true, 5, 35, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'tomasz_wisniewski', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-5 15:30:00'),
-       (true, 6, 50, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'agnieszka_lewandowska', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00'),
-       (true, 7, 28, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'bartek_zielinski', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00'),
-       (true, 8, 40, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'joanna_dabrowska', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00'),
-       (true, 9, 33, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'mateusz_kaczmarek', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00'),
-       (true, 10, 27, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'aleksandra_pawlak', FALSE,
-        'Użytkownik', TIMESTAMP '2024-08-11 15:30:00');
+       (true, 3, 45, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'michal_adamczyk', FALSE, TIMESTAMP '2024-08-11 15:30:00'),
+       (true, 4, 22, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'kasia_kwiatkowska', FALSE, TIMESTAMP '2024-08-12 15:30:00'),
+       (true, 5, 35, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'tomasz_wisniewski', FALSE, TIMESTAMP '2024-08-5 15:30:00'),
+       (true, 6, 50, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'agnieszka_lewandowska', FALSE, TIMESTAMP '2024-08-11 15:30:00'),
+       (true, 7, 28, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'bartek_zielinski', FALSE, TIMESTAMP '2024-08-11 15:30:00'),
+       (true, 8, 40, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'joanna_dabrowska', FALSE, TIMESTAMP '2024-08-11 15:30:00'),
+       (true, 9, 33, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'mateusz_kaczmarek', FALSE, TIMESTAMP '2024-08-11 15:30:00'),
+       (true, 10, 27, '$2a$12$cJ9u3iJfldUasYTScx6qrO7VqPpS/7XomSG/9/wrtIPC.Zb6YBV3y', 'aleksandra_pawlak', FALSE, TIMESTAMP '2024-08-11 15:30:00');
 INSERT INTO users_roles(role_id, user_id)
 VALUES (2, 1),
        (1, 1),
@@ -57,12 +49,13 @@ VALUES (2, 1),
        (1, 9),
        (1, 10);
 
-INSERT INTO game_type (type, time_per_player, add_per_move) VALUES
-                                                                ('Bullet', 1.0, 0.0),         -- 1 minuta, bez dodawanego czasu
-                                                                ('Blitz', 5.0, 0.0),          -- 5 minut, bez dodatku
-                                                                ('Rapid', 15.0, 10.0),        -- 15 minut + 10 sekund na ruch
-                                                                ('Classical', 30.0, 30.0),    -- 30 minut + 30 sekund na ruch
-                                                                ('Custom', 10.0, 5.0);
+-- Jawne id: ranking niżej odwołuje się do typów gier po id (bez nich zależałoby to od licznika AUTO_INCREMENT).
+INSERT INTO game_type (id, type, time_per_player, add_per_move) VALUES
+                                                                (1, 'Bullet', 1.0, 0.0),         -- 1 minuta, bez dodawanego czasu
+                                                                (2, 'Blitz', 5.0, 0.0),          -- 5 minut, bez dodatku
+                                                                (3, 'Rapid', 15.0, 10.0),        -- 15 minut + 10 sekund na ruch
+                                                                (4, 'Classical', 30.0, 30.0),    -- 30 minut + 30 sekund na ruch
+                                                                (5, 'Custom', 10.0, 5.0);
 
 INSERT INTO ranking (id, name, game_type)
 VALUES (1, 'Ranking Błyskawiczny', 2),

@@ -3,7 +3,7 @@ addEventListener("DOMContentLoaded", () => {
     let searchInterval;
     let secondsElapsed = 0;
     let gameType;
-    const socket = new CustomWebSocket("", "ws://localhost:8080/ws/play")
+    const socket = new CustomWebSocket("", (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + "/ws/play")
     socket.connect()
     const lookForGame = document.querySelectorAll('.lobby-game-mode')
     console.log(lookForGame)

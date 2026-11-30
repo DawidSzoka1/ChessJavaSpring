@@ -25,9 +25,10 @@ public class EndGameListener {
             endGameService.handleAfterGame(game, event.getGameResult());
             return;
         }
-        System.out.println("Uruchamiam EndGame");
-        boolean result = endGameService.lookForEndGame(game, event.getFigure().getOpponent());
-        if(!result){
+        // Partia trwa dalej, jeśli przeciwnik ma jakikolwiek legalny ruch.
+        // Wcześniej warunek był odwrócony i gra kończyła się „patem” już po pierwszym ruchu.
+        boolean opponentCanMove = endGameService.lookForEndGame(game, event.getFigure().getOpponent());
+        if (opponentCanMove) {
             return;
         }
         endGameService.handleAfterGame(game);

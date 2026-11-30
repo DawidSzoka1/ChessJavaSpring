@@ -1,58 +1,73 @@
-# ♟️ Spring Chess App
+# Spring Chess
 
-Aplikacja webowa do gry w szachy stworzona z użyciem **Spring Boot** jako backendu oraz **Thymeleaf** jako silnika szablonów do renderowania HTML. Gra obsługiwana jest w pełni po stronie serwera – zarówno mechanika, jak i walidacja ruchów. Dane przechowywane są w **MySQL**, a komunikacja z klientem (np. przesyłanie ruchów) realizowana jest za pomocą **WebSocketów**. Projekt jest w aktywnej fazie rozwoju.
+Szachy online dla dwóch graczy w przeglądarce. Całą logikę gry liczy serwer w Spring Boot: legalność ruchów,
+szachy, koniec partii i ranking. Ruchy przechodzą między graczami na żywo przez WebSockety, a widoki są
+renderowane w Thymeleaf.
 
-## 🧪 Co już działa?
+![Partia w toku](docs/game.webp)
 
-- ✅ Rejestracja i logowanie graczy
-- ✅ Profil użytkownika z możliwością edycji danych
-- ✅ System rankingowy
-- ✅ Historia rozegranych partii (z możliwością ich przeglądania)
-- ✅ Możliwość dołączenia do wcześniej rozegranych gier
-- ✅ WebSocket do przesyłania ruchów w czasie rzeczywistym
-- ✅ Backendowa obsługa logiki gry (walidacja, ruchy, zapis stanu)
-- ✅ Templaty HTML gotowe dla większości widoków
+## Co działa
 
----
+- Rejestracja, logowanie i profil gracza (Spring Security, hasła w bcrypt).
+- Lobby: wybierasz tryb (Bullet, Blitz, Classical), a serwer dobiera przeciwnika przez WebSocket i zakłada partię.
+- Partia na żywo: przeciąganie figur, walidacja ruchów po stronie serwera (nie da się ruszyć cudzą figurą
+  ani zrobić nielegalnego ruchu), lista ruchów, propozycja remisu, poddanie.
+- Wykrywanie szacha, mata i pata.
+- Rankingi dla trybów gry: +20 punktów za wygraną, −20 za porażkę, +2 za remis. Pozycje przeliczają się po każdej
+  partii (ta sama liczba punktów = ta sama pozycja), a ogólny ranking gracza widać w lobby.
+- Historia rozegranych partii i podgląd zakończonej partii.
+- Panel administratora: użytkownicy, partie, tryby gry.
 
-## 🚧 Aktualnie w trakcie prac
+W planach: filtrowanie i sortowanie tabeli rankingowej i historii partii.
 
-Obecnie pracuję nad:
+## Technologie
 
-- 🔄 Systemem **lobby**, czyli mechanizmem szukania i dopasowywania przeciwników online
-- 🔍 Dodaniem **filtrowania** i **sortowania wyników** w:
-  - tabeli rankingowej
-  - historii rozegranych partii (np. po dacie, przeciwniku, wyniku)
+- Java 21, Spring Boot 3.3 (MVC, Security, WebSocket, Data JPA)
+- Thymeleaf, Bootstrap, JavaScript (moduły ES)
+- MySQL 8
+- JUnit 5 i Mockito
 
----
+## Uruchomienie
 
-## 🛠️ Technologie
+Najprościej z Dockerem: baza MySQL w kontenerze, aplikacja z `Dockerfile` w repozytorium.
 
-- **Java 17+**
-- **Spring Boot (MVC, Security, WebSocket, Data JPA)**
-- **Thymeleaf (frontend)**
-- **MySQL (baza danych)**
-- **Lombok, Bootstrap**
-
----
-
-## 🚀 Jak uruchomić projekt lokalnie?
-
-### Skonfiguruj MySQL:
-1. **Klonuj repozytorium:**
-   ```bash
-   git clone https://github.com/twoj-user/chess-springboot.git
-   cd chess-springboot
-   
-2. **Utwórz bazę danych `chess_db` i zaktualizuj dane dostępu w `application.properties`:**
-
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/chess_db
-spring.datasource.username=root
-spring.datasource.password=twojehaslo
-spring.jpa.hibernate.ddl-auto=update
+```bash
+docker network create chess
+docker run -d --name chess-db --network chess \
+  -e MYSQL_DATABASE=chess_db -e MYSQL_USER=chess -e MYSQL_PASSWORD=chess -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  mysql:8.4
+docker build -t spring-chess .
+docker run -d --name chess-app --network chess -p 8080:8080 \
+  -e JDBC_URL=jdbc:mysql://chess-db:3306/chess_db -e MYSQL_USER=chess -e MYSQL_PASSWORD=chess \
+  spring-chess
 ```
-3. **Uruchom aplikacje**
-   
-4.  **Wejdź na http://localhost:8080**
 
+Aplikacja działa pod http://localhost:8080. Tabele zakłada Hibernate przy pierwszym starcie. Potem można załadować
+przykładowe dane (10 graczy, rankingi, rozegrane partie):
+
+```bash
+docker exec -i chess-db mysql -u chess -pchess chess_db < src/main/resources/database.sql
+```
+
+Wszystkie konta z danych przykładowych mają hasło `haslo`. Konta `jan_kowalski` i `anna_nowak` mają rolę
+administratora. Żeby zagrać, zaloguj się na dwa konta w dwóch oknach (jedno w trybie incognito) i w obu wybierz
+ten sam tryb w lobby.
+
+Bez Dockera: ustaw zmienne środowiskowe `JDBC_URL`, `MYSQL_USER`, `MYSQL_PASSWORD` i uruchom `./mvnw spring-boot:run`.
+
+Ustawienia (`application.properties` albo zmienne środowiskowe):
+
+| Ustawienie | Opis |
+|---|---|
+| `JDBC_URL`, `MYSQL_USER`, `MYSQL_PASSWORD` | połączenie z bazą |
+| `app.websocket.allowed-origins` | dodatkowe dozwolone originy WebSocketów (np. inna domena frontu); połączenia z tej samej domeny są dozwolone zawsze |
+| `server.forward-headers-strategy=framework` | za reverse proxy (nginx, Caddy), żeby przekierowania i WebSockety używały publicznego adresu |
+
+## Testy
+
+```bash
+./mvnw test -Dtest='EndGameServiceImplTest,RankingPositionServiceImplTest'
+```
+
+Testy jednostkowe rankingu i końca partii nie potrzebują bazy. Pełny `./mvnw test` uruchamia też test kontekstu
+Springa, który wymaga działającej bazy MySQL.

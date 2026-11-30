@@ -11,7 +11,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (userName == null) {
         userName = '';
     }
-    const ws = new CustomWebSocket(gameId, "ws://localhost:8080/ws/chess");
+    const ws = new CustomWebSocket(gameId, (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + "/ws/chess");
     ws.connect();
     ws.socket.onopen = () => {
         ws.send({

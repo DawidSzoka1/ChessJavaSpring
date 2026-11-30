@@ -24,8 +24,7 @@ public interface RankingPositionDao extends JpaRepository<RankingPosition, Ranki
 
     List<RankingPosition> findAllByPointsAndRanking(int points, Ranking ranking);
 
-    @Query("select position from RankingPosition where ranking=?1 and position = " +
-            "(select max(position) from RankingPosition where ranking=?1)")
+    @Query("select coalesce(max(rp.position), 0) from RankingPosition rp where rp.ranking = ?1")
     int findByPositionMax(Ranking ranking);
 
     @Query("select position  from RankingPosition  where ranking=?1 and position = " +
